@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -517,7 +518,7 @@ body{font-family:'Segoe UI',Arial,sans-serif;background:#F0F2F5;color:#222;paddi
   <div class="g2">
     <div class="card">
       <div class="ct">Stock vs Ventas (uds) por mes</div>
-      <div class="note">Stock disponible (aptas para venta) vs unidades vendidas por ASIN seleccionado.</div>
+      <div class="note">Stock disponible (aptas para venta) vs unidades vendidas. Suma de la categoría elegida, o de un ASIN si lo seleccionas.</div>
       <div style="position:relative;height:200px"><canvas id="c-sv"></canvas></div></div>
     <div class="card">
       <div class="ct">Ventas (uds) por categoría vs tiempo</div>
@@ -1362,7 +1363,8 @@ function renderVen(){
   var totalV=cats.reduce(function(s,c){return s+getVentasCatForPeriod(c,f.mes==='all'?null:f.mes);},0);
   var totalU=cats.reduce(function(s,c){return s+getUdsCatForPeriod(c,f.mes==='all'?null:f.mes);},0);
   var grandT=D.categorias.reduce(function(s,c){return s+getVentasCatForPeriod(c,f.mes==='all'?null:f.mes);},0)||1;
-  var totalDev=cats.reduce(function(s,c){return s+D.asins.filter(function(a){return a.categoria===c;}).reduce(function(ss,a){return ss+(piDev>=0&&a.devol_mens?a.devol_mens[piDev]:a.devol_uds);},0);},0);
+  var devIdx=f.mes==='all'?D.periodos.map(function(_,i){return i;}):(f.mes==='multi'?(f.mesVals||[]).filter(function(v){return v!=='all';}).map(function(v){return D.periodos.indexOf(v);}).filter(function(i){return i>=0;}):(piDev>=0?[piDev]:[]));
+  var totalDev=cats.reduce(function(s,c){return s+D.asins.filter(function(a){return a.categoria===c;}).reduce(function(ss,a){return ss+devIdx.reduce(function(s3,i){return s3+((a.devol_mens&&a.devol_mens[i])||0);},0);},0);},0);
   document.getElementById('ven-kpis').innerHTML=
     '<div class="kcard"><div class="ktt">Ingresos col[6] enviados. Cat: '+(f.cat==='all'?'Todas':f.cat)+' | Periodo: '+periodLbl+'</div><div class="kl">Ingresos</div><div class="kv">'+mxn(totalV)+' MXN</div><div class="kd">'+periodLbl+'</div></div>'+
     '<div class="kcard"><div class="ktt">Uds vendidas col[7]. Cat: '+(f.cat==='all'?'Todas':f.cat)+' | Periodo: '+periodLbl+'</div><div class="kl">Unidades vendidas</div><div class="kv">'+totalU.toLocaleString()+'</div><div class="kd">uds - '+periodLbl+'</div></div>'+
@@ -1775,17 +1777,21 @@ function renderInv(){
 function renderSV(){
   kl(['c-sv']);
   var f=getFilter('inv');
-  var a=null;
-  if(f.asin&&f.asin!=='all'){
-    a=D.asins.find(function(x){return x.asin===f.asin;});
-  }
-  if(!a){
-    var cat=f.cat!=='all'?f.cat:D.categorias[0];
-    var catRows=D.asins.filter(function(x){return x.categoria===cat&&x.venta_diaria>0;});
-    a=catRows.length>0?catRows[0]:D.asins.filter(function(x){return x.venta_diaria>0;})[0];
-  }
-  if(!a) return;
-  ch['c-sv']=new Chart(document.getElementById('c-sv'),{type:'bar',data:{labels:D.periodos,datasets:[{label:'Stock aptas venta',...mkB('#185FA5',a.stock_mens)},{label:'Ventas (uds)',...mkB('#D85A30',a.uds_mens)}]},options:{...bo,scales:sc(),plugins:lgnd()}});
+  // ASIN elegido -> ese ASIN; si no, suma de la categoría elegida (o de todos los productos)
+  var rows=D.asins.filter(function(x){return (f.asin==='all'||!f.asin||x.asin===f.asin)&&(f.cat==='all'||!f.cat||x.categoria===f.cat);});
+  if(!rows.length) return;
+  function suma(k){return D.periodos.map(function(_,i){return rows.reduce(function(s,x){return s+((x[k]&&x[k][i])||0);},0);});}
+  ch['c-sv']=new Chart(document.getElementById('c-sv'),{type:'line',data:{labels:D.periodos,datasets:[
+    {label:'Stock aptas venta (uds)',yAxisID:'y',data:suma('stock_mens'),borderColor:'#1D9E75',backgroundColor:'transparent',tension:0.35,pointRadius:5,pointHoverRadius:7,pointStyle:'rectRot',borderWidth:2.5,segment:{borderDash:function(){return [2,4];}},fill:false,order:2},
+    {label:'Ventas (uds)',yAxisID:'y1',data:suma('uds_mens'),borderColor:'#D85A30',backgroundColor:'#D85A3018',tension:0.35,pointRadius:5,pointHoverRadius:7,pointStyle:'rect',borderWidth:2.5,fill:true,order:1}
+  ]},options:{...bo,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',labels:{font:{size:9},boxWidth:10,padding:7}},
+      tooltip:{callbacks:{label:function(ctx){return ctx.dataset.label+': '+Math.round(ctx.raw).toLocaleString('es-MX')+' uds';}}}},
+    scales:{
+      x:{grid:{display:false},ticks:{font:{size:9}}},
+      y:{position:'left',beginAtZero:true,title:{display:true,text:'Stock (uds)',color:'#1D9E75',font:{size:9}},grid:{color:gc},ticks:{color:'#1D9E75',font:{size:9},callback:function(v){return numK(v);}}},
+      y1:{position:'right',beginAtZero:true,title:{display:true,text:'Ventas (uds)',color:'#D85A30',font:{size:9}},grid:{drawOnChartArea:false},ticks:{color:'#D85A30',font:{size:9},callback:function(v){return numK(v);}}}
+    }}});
 }
 
 
@@ -2039,7 +2045,17 @@ function initAds(){
   var scDs=camps.map(function(c){var col=c.roas>10?'#1D9E75':c.roas>3?'#F59E0B':'#E24B4A';var nm2=(c.tiene_nombre?c.nombre:(c.fi+'->'+c.ff)).substring(0,28);return{label:nm2,data:[{x:c.gasto,y:c.roas,r:6+Math.sqrt(c.ventas/maxV)*22}],backgroundColor:col+'AA',borderColor:col,borderWidth:1.5};});
   ch['ads-scatter']=new Chart(document.getElementById('ads-scatter'),{type:'bubble',data:{datasets:scDs},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'right',labels:{font:{size:9},boxWidth:8,padding:5}},tooltip:{callbacks:{label:function(ctx){var c=camps[ctx.datasetIndex];return[c.tiene_nombre?c.nombre:(c.fi+'->'+c.ff),'Gasto: $'+c.gasto.toLocaleString('es-MX'),'Ventas: $'+c.ventas.toLocaleString('es-MX'),'ROAS: '+c.roas.toFixed(2)+'x','ACOS: '+c.acos+'%','CPC: $'+(c.clics>0?(c.gasto/c.clics).toFixed(2):'—')];}}}},scales:{x:{title:{display:true,text:'Gasto (MXN)',font:{size:10}},grid:{color:gc},ticks:{font:{size:9},callback:function(v){return'$'+v;}}},y:{title:{display:true,text:'ROAS (x)',font:{size:10}},grid:{color:gc},ticks:{font:{size:9},callback:function(v){return v+'x';}}}}}});
   var nm=camps.map(function(c){return(c.tiene_nombre?c.nombre:c.fi).substring(0,18);});
-  ch['ads-bar']=new Chart(document.getElementById('ads-bar'),{type:'bar',data:{labels:nm,datasets:[{label:'Gasto',data:camps.map(function(c){return c.gasto;}),backgroundColor:'#E24B4A99',borderRadius:3},{label:'Ventas',data:camps.map(function(c){return c.ventas;}),backgroundColor:'#185FA5DD',borderRadius:3}]},options:{...bo,scales:{x:{grid:{display:false},ticks:{font:{size:8},autoSkip:false,maxRotation:35}},y:{grid:{color:gc},ticks:{font:{size:9},callback:function(v){return'$'+numK(v);}}}},plugins:lgnd()}});
+  ch['ads-bar']=new Chart(document.getElementById('ads-bar'),{type:'line',data:{labels:nm,datasets:[
+    {label:'Gasto (MXN)',yAxisID:'y',data:camps.map(function(c){return c.gasto;}),borderColor:'#E24B4A',backgroundColor:'transparent',tension:0.35,pointRadius:4,pointHoverRadius:6,pointStyle:'triangle',borderWidth:2,segment:{borderDash:function(){return [6,3];}},fill:false,order:2},
+    {label:'Ventas (MXN)',yAxisID:'y1',data:camps.map(function(c){return c.ventas;}),borderColor:'#185FA5',backgroundColor:'#185FA518',tension:0.35,pointRadius:5,pointHoverRadius:7,pointStyle:'rect',borderWidth:2.5,fill:true,order:1}
+  ]},options:{...bo,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:true,position:'top',labels:{font:{size:9},boxWidth:10,padding:7}},
+      tooltip:{callbacks:{label:function(ctx){return ctx.dataset.label.replace(' (MXN)','')+': $'+Math.round(ctx.raw).toLocaleString('es-MX');}}}},
+    scales:{
+      x:{grid:{display:false},ticks:{font:{size:8},autoSkip:false,maxRotation:35}},
+      y:{position:'left',beginAtZero:true,title:{display:true,text:'Gasto (MXN)',color:'#E24B4A',font:{size:9}},grid:{color:gc},ticks:{color:'#E24B4A',font:{size:9},callback:function(v){return'$'+numK(v);}}},
+      y1:{position:'right',beginAtZero:true,title:{display:true,text:'Ventas (MXN)',color:'#185FA5',font:{size:9}},grid:{drawOnChartArea:false},ticks:{color:'#185FA5',font:{size:9},callback:function(v){return'$'+numK(v);}}}
+    }}});
   ch['ads-roas']=new Chart(document.getElementById('ads-roas'),{type:'bar',data:{labels:nm,datasets:[{label:'ROAS',data:camps.map(function(c){return c.roas;}),backgroundColor:camps.map(function(c){return c.roas>10?'#1D9E75DD':c.roas>3?'#BA751799':'#E24B4A99';}),borderRadius:3}]},options:{...bo,scales:{x:{grid:{display:false},ticks:{font:{size:8},autoSkip:false,maxRotation:35}},y:{grid:{color:gc},ticks:{font:{size:9},callback:function(v){return v.toFixed(0)+'x';}}}}}});
   setTimeout(renderWorstAsins,10);
 }
@@ -2290,13 +2306,18 @@ function iDev(){
   var isNovSem=(D.sem_nov||['Nov S1']).indexOf(f.mes)>=0;
   var dd=D.dev_data;
   var rows=D.asins.filter(function(a){return(f.cat==='all'||a.categoria===f.cat)&&(f.asin==='all'||a.asin===f.asin);});
+  // Periodos seleccionados (indices de D.periodos); semanas no tienen devol por ASIN
+  var pIdx=f.mes==='all'?D.periodos.map(function(_,i){return i;}):(f.mes==='multi'?f.mesVals.filter(function(v){return v!=='all';}).map(function(v){return D.periodos.indexOf(v);}).filter(function(i){return i>=0;}):(D.periodos.indexOf(f.mes)>=0?[D.periodos.indexOf(f.mes)]:[]));
+  function dU(a){return pIdx.reduce(function(s,i){return s+((a.devol_mens&&a.devol_mens[i])||0);},0);}
+  function uU(a){return pIdx.reduce(function(s,i){return s+((a.uds_mens&&a.uds_mens[i])||0);},0);}
+  function dM(a){return pIdx.reduce(function(s,i){var du=(a.devol_mens&&a.devol_mens[i])||0;var uu=(a.uds_mens&&a.uds_mens[i])||0;var pr=uu>0&&a.ventas_mens?(a.ventas_mens[i]/uu):0;return s+du*pr;},0);}
 
   // Calcular devol y ventas FILTRADAS por periodo
   var tU=0, tM=0, tVend=0;
   if(f.mes==='all'){
-    tU=rows.reduce(function(s,a){return s+(a.devol_uds||0);},0);
-    tM=rows.reduce(function(s,a){return s+(a.devol_mxn||0);},0);
-    tVend=rows.reduce(function(s,a){return s+(a.uds_total||0);},0);
+    tU=rows.reduce(function(s,a){return s+dU(a);},0);
+    tM=rows.reduce(function(s,a){return s+dM(a);},0);
+    tVend=rows.reduce(function(s,a){return s+uU(a);},0);
   } else if(isJunSem||isJulSem||isAgoSem||isSepSem||isOctSem){
     // Semanas: no hay devol semanal por ASIN, mostrar cero
     tU=0; tM=0; tVend=0;
@@ -2310,7 +2331,7 @@ function iDev(){
     });
   }
   var tasa=tVend>0?(tU/tVend*100).toFixed(2):'0.00';
-  var devProd=f.mes==='all'?rows.filter(function(a){return a.devol_uds>0;}).length:
+  var devProd=f.mes==='all'?rows.filter(function(a){return dU(a)>0;}).length:
     (f.mes&&!isJunSem&&!isJulSem&&!isAgoSem&&!isSepSem?rows.filter(function(a){var pi=D.periodos.indexOf(f.mes);return pi>=0&&a.devol_mens&&a.devol_mens[pi]>0;}).length:0);
   var periodLblDev=f.mesLabel||(f.mes==='all'?'Ene-Dic 2026':f.mes);
   renderDevLimite(f);
@@ -2351,16 +2372,16 @@ function iDev(){
   var catMapDev={};
   rows.forEach(function(a){
     if(!catMapDev[a.categoria]) catMapDev[a.categoria]={devol:0,uds:0};
-    catMapDev[a.categoria].devol+=(a.devol_uds||0);
-    catMapDev[a.categoria].uds+=(a.uds_total||0);
+    catMapDev[a.categoria].devol+=dU(a);
+    catMapDev[a.categoria].uds+=uU(a);
   });
   // Also include data from all asins for unfiltered categories
   var catSource=(f.cat==='all'&&f.asin==='all')?D.asins:rows;
   var catMapAll={};
   D.asins.forEach(function(a){
     if(!catMapAll[a.categoria]) catMapAll[a.categoria]={devol:0,uds:0};
-    catMapAll[a.categoria].devol+=(a.devol_uds||0);
-    catMapAll[a.categoria].uds+=(a.uds_total||0);
+    catMapAll[a.categoria].devol+=dU(a);
+    catMapAll[a.categoria].uds+=uU(a);
   });
   var catsSource=(f.cat==='all'&&f.asin==='all')?catMapAll:catMapDev;
   var cats=Object.keys(catsSource).map(function(cat){var d=catsSource[cat];return {cat:cat,tasa:d.uds>0?Math.round(d.devol/d.uds*10000)/100:0};}).filter(function(c){return f.cat==='all'||c.cat===f.cat;});
@@ -2397,6 +2418,10 @@ function dbFilt(){
 function dbLimpiar(){['db-q','db-cat','db-per'].forEach(function(id){var e=document.getElementById(id);if(e)e.value=id==='db-q'?'':'all';});dbFilt();}
 function dbSort(col){if(dbSortCol===col)dbSortDir*=-1;else{dbSortCol=col;dbSortDir=-1;}dbRows.sort(function(a,b){return typeof a[col]==='string'?a[col].localeCompare(b[col])*dbSortDir:(b[col]-a[col])*dbSortDir;});dbRender();}
 function dbRender(){
+  if(D.db_rows.length&&D.db_rows[0].share===undefined){
+    var _pt={};D.db_rows.forEach(function(r){_pt[r.periodo]=(_pt[r.periodo]||0)+r.ingresos;});
+    D.db_rows.forEach(function(r){r.share=_pt[r.periodo]>0?Math.round(r.ingresos/_pt[r.periodo]*1000)/10:0;});
+  }
   var tv=dbRows.reduce(function(s,r){return s+r.ingresos;},0);
   document.getElementById('db-cnt').textContent=dbRows.length+' registros';
   document.getElementById('db-kpis').innerHTML=
@@ -2523,15 +2548,15 @@ function renderDevLimite(fDev){
     ch['c-dev-limite']=new Chart(canvas,{
       type:'bar',
       data:{labels:labels,datasets:[
-        {label:'Ventas MXN',data:ventas,backgroundColor:barColors,borderColor:barBorders,borderWidth:1,borderRadius:4,yAxisID:'y',order:3},
+        {label:'Ventas MXN',data:ventas,backgroundColor:barColors,borderColor:barBorders,borderWidth:1,borderRadius:4,maxBarThickness:70,yAxisID:'y',order:3},
         {label:'% Devuelto',data:tasas,type:'line',borderColor:'#FF9900',backgroundColor:'transparent',tension:0.35,
           pointRadius:ptRadius,pointBackgroundColor:ptColors,pointBorderColor:ptColors,pointBorderWidth:2,
           borderWidth:2.5,yAxisID:'y2',order:1},
         {label:'Límite 2%',data:limite,type:'line',borderColor:'#E24B4A',backgroundColor:'transparent',tension:0,
-          pointRadius:0,borderWidth:2.5,
-          segment:{borderDash:function(){return [8,4];}},
+          pointRadius:0,borderWidth:2.5,showLine:false,
           yAxisID:'y2',order:2}
       ]},
+      plugins:[{id:'limite2',afterDatasetsDraw:function(c){var sc=c.scales.y2;if(!sc)return;var y=sc.getPixelForValue(2),ca=c.chartArea,x=c.ctx;x.save();x.setLineDash([8,4]);x.strokeStyle='#E24B4A';x.lineWidth=2.5;x.beginPath();x.moveTo(ca.left,y);x.lineTo(ca.right,y);x.stroke();x.restore();}}],
       options:{responsive:true,maintainAspectRatio:false,
         interaction:{mode:'index',intersect:false},
         plugins:{legend:{display:true,labels:{font:{size:9},boxWidth:9,padding:6}},
@@ -2614,7 +2639,7 @@ function renderAdsSeg(camps){
     var n1=el1.cloneNode(false); var n2=el2.cloneNode(false);
     p1.replaceChild(n1,el1); p2.replaceChild(n2,el2);
     el1=n1; el2=n2;
-    var cats=['Tocador','Suavizantes','Detergentes Ropa Liq','Detergentes Ropa'];
+    var cats=(D.categorias&&D.categorias.length)?D.categorias.slice():['Tocador','Suavizantes','Detergentes Ropa Liq','Detergentes Ropa'];
     var segs=['Automatico','Manual'];
     var segColors={'Automatico':'#185FA5','Manual':'#FF9900'};
     var data={};
