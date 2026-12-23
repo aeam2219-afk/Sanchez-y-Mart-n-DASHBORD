@@ -1663,8 +1663,8 @@ function renderWorstAsins(){
       sigHtml+='<span style="background:'+sg.c+'22;color:'+sg.c+';padding:2px 5px;border-radius:4px;font-size:9px;font-weight:600;white-space:nowrap;display:inline-block;margin:1px">'+sg.t+'</span>';
     }
     var bg=ri%2===0?'#ffffff':'#fafafa';
-    var nombre=(r.nombre_corto||r.nombre||'');
-    if(nombre.length>45) nombre=nombre.substring(0,44)+'…';
+    var nombre=(r.nombre||r.nombre_corto||'');
+    if(nombre.length>75) nombre=nombre.substring(0,74)+'…';
     var v3fmt='$'+Math.round(r.v3).toLocaleString('es-MX');
     var tendFmt=tArr+' '+Math.abs(r.tendPct).toFixed(1)+'%';
     var devFmt=r.devPct.toFixed(1)+'%';
@@ -1676,7 +1676,7 @@ function renderWorstAsins(){
       '<tr style="border-bottom:1px solid #f0f0f0;background:'+bg+'">'+
       '<td style="padding:7px 10px;color:#9ca3af;font-weight:600">'+(ri+1)+'</td>'+
       '<td style="padding:7px 10px;font-family:monospace;font-size:11px;color:#374151;font-weight:700">'+r.asin+'</td>'+
-      '<td style="padding:7px 10px;max-width:180px;font-weight:600;color:#111;font-size:11px">'+nombre+'</td>'+
+      '<td style="padding:7px 10px;min-width:210px;max-width:280px;font-weight:600;color:#111;font-size:11px;white-space:normal">'+nombre+'</td>'+
       '<td style="padding:7px 10px"><span style="background:#f3f4f6;color:#6b7280;padding:2px 6px;border-radius:4px;font-size:10px">'+r.categoria+'</span></td>'+
       '<td style="padding:7px 10px;text-align:right;font-weight:600;color:#111">'+v3fmt+'</td>'+
       '<td style="padding:7px 10px;text-align:right;font-weight:700;color:'+tc+'">'+tendFmt+'</td>'+
